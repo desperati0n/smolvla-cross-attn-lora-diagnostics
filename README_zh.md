@@ -41,7 +41,7 @@
       <img src="assets/demo_unseen_door_open.gif" width="100%" alt="未见任务对比"/><br/>
       <b>2. 训练没见过的任务（<code>door-open-v3</code>, H=50）</b><br/>
       <sub>微调阶段没给过这个任务的数据，也没加任务 ID。<br/>
-      原版和 LoRA 都能正常抓住门把手拉开（这个任务 <b>10/10</b> 没掉点）。</sub>
+      原版为 <b>9/10</b>，两种 Cross-Attn LoRA 均达到 <b>10/10</b>，未出现遗忘。</sub>
     </td>
   </tr>
   <tr>
@@ -79,7 +79,7 @@
 | Cross-Attn LoRA (`r=32, α=64`, 仅 QK) | `2,129,920` (`0.47%`) | `Q, K` (`ΔV=ΔO=0`) | `32/80` (`40.0%`) | `+15.0pp` (`救 20 / 掉 8, p=0.0357`) | **`35/80` (`43.75%`)** | `6/32` (`18.8%`) | [`lora_qk_only_r32`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
 | **Cross-Attn LoRA (`r=16, α=32`, Full)** | `2,129,920` (`0.47%`) | `Q, K, V, O` | **`38/80` (`47.5%`)** | **`+22.5pp` (`救 24 / 掉 6, p=0.0014`)** | `32/80` (`40.0%`, `p=0.48`) | `6/32` (`18.8%`) | [`lora_qkvo_r16`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
 
-<sub>*说明：`r=8` 训练了 `4,000` 次去噪 rollout（`BS=4`），对照各自同批随机种子的原版结果（原版 `19/80 = 23.75% → 32/80 = 40.0%`）；`r=16 Full` 和 `r=32 QK-only` 都是 `8,000` 次（`BS=8`），和同一份 `20/80` 原版结果逐局配对。在 8 个未见任务里，`door-open-v3` 和 `faucet-open-v3` 均保持 `10/10`。</sub>
+<sub>*说明：`r=8` 训练了 `4,000` 次去噪 rollout（`BS=4`），对照各自同批随机种子的原版结果（原版 `19/80 = 23.75% → 32/80 = 40.0%`）；`r=16 Full` 和 `r=32 QK-only` 都是 `8,000` 次（`BS=8`），和同一份 `20/80` 原版结果逐局配对。在 8 个未见任务里，`door-open-v3` 从原版 `9/10` 升至 `10/10`（两种 LoRA 均达 `10/10`），`faucet-open-v3` 均保持 `10/10`。</sub>
 
 ---
 
@@ -94,7 +94,8 @@
 把机械臂锁在原位、只移动物体重新渲染画面，用冻结 VLM 的输出特征做留一种子线性回归（Ridge），就能把物体的 3D 位置解到 **`7.9–14.3 mm`**（`coffee-push R²=0.938`、`bin-picking 0.902`、`push 0.841`、`pick-place 0.803`）。视觉主干看得很清楚，问题不在感知端。
 
 <p align="center">
-  <img src="assets/fig4_physical_counterfactual_strip.png" width="98%" alt="锁住机械臂只平移物体的画面与线性探针结果"/>
+  <img src="assets/fig4_physical_counterfactual_strip.png" width="98%" alt="t=0 初始帧锁住机械臂只平移物体的零泄露物理反事实对照"/><br/>
+  <sub><b>零泄露物理反事实实验示意（<code>t=0</code> 初始帧，<code>pick-place-v3</code>）：</b>机械臂关节完全锁死（<code>qpos diff = 0.0</code>），仅将红色物体平移 <code>±3 / ±6 cm</code>。在刚起步的 <code>t=0</code> 帧，原版和 LoRA 都还能正常跟着物体移位走（见图底数值）；但正如第二步所示，一旦机械臂走到 <code>t=15</code> 接近中段，这种视觉响应会骤降 <code>3.7×</code>。</sub>
 </p>
 
 ### 第二步：越靠近物体越不看图，而且主要靠去噪最后一步定位置
@@ -136,7 +137,7 @@
 <summary><b>训练和评测里踩过的几个坑（点击展开）</b></summary>
 
 1. **动作裁剪和归一化统计错位**：MetaWorld 原始动作在送进基于未裁剪数据算出来的 `q01/q99` 统计之前，如果先被裁到了 `[-1, 1]`，会把 `bin-picking` 的速度压成原来的约 1/3。改回未裁剪统计对齐后，初始验证 MSE 直接降了 **`59.1%`**（`0.3047 → 0.1247`）。
-2. **BF16 下 LoRA 漏乘 `alpha/r` 加上流匹配近零步 $1/t$ 放大导致秩塌缩**：早期在 BF16 训练里没加标准 `alpha/r` 缩放，权重有效秩掉到了 `1.10`，把原本能做的任务训坏了。改成标准 `alpha/r = 2.0`、全程监控 SVD 有效秩（稳定在 `6.3–9.3`），再加上 10 步 ODE 直接监督之后就没再复现。
+2. **BF16 下 LoRA 漏乘 `alpha/r` 加上流匹配近零步 `1/t` 放大导致秩塌缩**：早期在 BF16 训练里没加标准 `alpha/r` 缩放，权重有效秩掉到了 `1.10`，把原本能做的任务训坏了。改成标准 `alpha/r = 2.0`、全程监控 SVD 有效秩（稳定在 `6.3–9.3`），再加上 10 步 ODE 直接监督之后就没再复现。
 3. **第 0 步零偏移和 KV 缓存梯度核验**：每次训完或改结构，都用单测卡住两件事——初始化时 `max|dx| == 0.0`，以及把 KV 缓存挪到 10 步 ODE 外面之后梯度完全等价（`k_grad_cos = 1.0`）。
 4. **无头渲染漂移和伪配对**：MuJoCo 默认抗锯齿和 TF32 会让同一套权重偶发跑出不同轨迹，评测代码里锁死了 `MSAA=0`、`TF32=off`、`B=1`，并用 `obs0_hash` 检查每局初始帧一致。
 
@@ -171,6 +172,8 @@ print(lora.count_parameters(), lora.spectral_audit())
 python scripts/generate_figures.py
 python scripts/load_from_hf.py --repo-id desperati0n/smolvla-metaworld-cross-attn-lora --subfolder lora_qkvo_r16
 ```
+
+> **代码范围说明**：本仓库开源了核心 Cross-Attention LoRA 与 10 步可微 ODE 模块、配对统计校验工具、实测结果 JSON、绘图脚本、Hugging Face 权重与 CPU 单元测试；如需完整端到端 MetaWorld 闭环训练与仿真评测，还需搭配上游 `lerobot` + `metaworld` + `mujoco` 运行环境。
 
 ---
 

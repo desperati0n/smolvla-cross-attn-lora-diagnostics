@@ -41,7 +41,7 @@ After seeing strong gains on static scenes, we tested a harder deployment scenar
       <img src="assets/demo_unseen_door_open.gif" width="100%" alt="Unseen task retention"/><br/>
       <b>2. Unseen Task, Zero Replay (<code>door-open-v3</code>, H=50)</b><br/>
       <sub>Never shown during LoRA training (no replay data, no task ID).<br/>
-      Both base SmolVLA and Cross-Attn LoRA grasp and pull the handle cleanly (<b>10/10</b>).</sub>
+      Base SmolVLA scores <b>9/10</b>, while both Cross-Attn LoRA adapters reach <b>10/10</b>.</sub>
     </td>
   </tr>
   <tr>
@@ -79,7 +79,7 @@ Evaluations run with action-chunk horizon `H=50`, `B=1`, `TF32=off`, `MSAA=0`, a
 | Cross-Attn LoRA (`r=32, α=64`, QK-only) | `2,129,920` (`0.47%`) | `Q, K` (`ΔV=ΔO=0`) | `32/80` (`40.0%`) | `+15.0pp` (`R=20 / H=8, p=0.0357`) | **`35/80` (`43.75%`)** | `6/32` (`18.8%`) | [`lora_qk_only_r32`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
 | **Cross-Attn LoRA (`r=16, α=32`, Full)** | `2,129,920` (`0.47%`) | `Q, K, V, O` | **`38/80` (`47.5%`)** | **`+22.5pp` (`R=24 / H=6, p=0.0014`)** | `32/80` (`40.0%`, `p=0.48`) | `6/32` (`18.8%`) | [`lora_qkvo_r16`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
 
-<sub>*Note: `r=8` used `4,000` ODE rollouts (`BS=4`) against its paired base cache (`19/80 = 23.75% → 32/80 = 40.0%`); `r=16 Full` and `r=32 QK-only` used `8,000` ODE rollouts (`BS=8`) on the exact same `20/80` base cache. On the 8 unseen tasks, both `door-open-v3` and `faucet-open-v3` stayed at `10/10`.</sub>
+<sub>*Note: `r=8` used `4,000` ODE rollouts (`BS=4`) against its paired base cache (`19/80 = 23.75% → 32/80 = 40.0%`); `r=16 Full` and `r=32 QK-only` used `8,000` ODE rollouts (`BS=8`) on the exact same `20/80` base cache. On the 8 unseen tasks, `door-open-v3` went from `9/10` (base) to `10/10` for both LoRA variants, and `faucet-open-v3` stayed at `10/10` across all models.</sub>
 
 ---
 
@@ -92,7 +92,8 @@ To test reactivity, we freeze the robot arm's joint state at `t=15` (before cont
 Holding the robot fixed and shifting the object across seeds, a simple leave-one-seed-out Ridge probe on frozen VLM features recovers 3D object position to **`7.9–14.3 mm`** (`coffee-push R²=0.938`, `bin-picking 0.902`, `push 0.841`, `pick-place 0.803`).
 
 <p align="center">
-  <img src="assets/fig4_physical_counterfactual_strip.png" width="98%" alt="Object-shift frames with frozen robot arm and linear probe accuracy"/>
+  <img src="assets/fig4_physical_counterfactual_strip.png" width="98%" alt="Zero-leakage physical object-shift counterfactual frames at t=0 with fixed robot arm"/><br/>
+  <sub><b>Zero-leakage physical counterfactual setup (<code>t=0</code> initial frame, <code>pick-place-v3</code>):</b> robot joints stay strictly locked (<code>qpos diff = 0.0</code>) while only the red puck shifts by <code>±3 / ±6 cm</code>. At <code>t=0</code>, both base and LoRA still track the shifted puck cleanly (bottom labels); as shown in Step 2 below, this visual response drops <code>3.7×</code> once the arm is mid-approach at <code>t=15</code>.</sub>
 </p>
 
 ### Step 2: Visual response drops mid-approach, and the last ODE step dominates
@@ -134,7 +135,7 @@ Zero-shot ablating `VO` out of `LoRA Full` raised `J_obj` from `+0.0294` to `+0.
 <summary><b>Debugging Notes & Pitfalls Fixed Along the Way (Click to Expand)</b></summary>
 
 1. **Action clipping vs. unclipped `q01/q99` stats**: Clipping raw MetaWorld actions to `[-1, 1]` before applying unclipped `q01/q99` normalization cut `bin-picking` velocity by `~3×`; aligning them dropped initial validation MSE by **`59.1%`** (`0.3047 → 0.1247`).
-2. **Rank-1 collapse without `alpha/r` under BF16 CFM**: Omitting `alpha/r` scaling with near-zero $1/t$ flow amplification collapsed LoRA effective rank to `1.10` and broke healthy tasks; using standard `alpha/r = 2.0`, SVD rank checks (`eff_rank = 6.3–9.3`), and 10-step ODE loss fixed it.
+2. **Rank-1 collapse without `alpha/r` under BF16 CFM**: Omitting `alpha/r` scaling with near-zero `1/t` flow amplification collapsed LoRA effective rank to `1.10` and broke healthy tasks; using standard `alpha/r = 2.0`, SVD rank checks (`eff_rank = 6.3–9.3`), and 10-step ODE loss fixed it.
 3. **Zero-init and cached-KV gradient checks**: Unit tests verify `max|dx| == 0.0` at init and exact gradient parity (`k_grad_cos = 1.0`) when caching KV projections outside the 10-step ODE loop.
 4. **Headless evaluation determinism**: Locking `MSAA=0`, `TF32=off`, `B=1`, and checking per-episode `obs0_hash` eliminated rendering drift and accidental seed mismatches.
 
@@ -177,6 +178,7 @@ python scripts/load_from_hf.py --repo-id desperati0n/smolvla-metaworld-cross-att
 ```text
 smolvla-cross-attn-lora-diagnostics/
 ├── README.md / README_zh.md            # English / Chinese documentation
+├── pyproject.toml                      # Pytest path config
 ├── assets/                             # 4 paired rollout GIFs & 4 result figures
 ├── results/                            # Verified JSON summaries backing all tables & plots
 ├── scripts/
@@ -189,6 +191,8 @@ smolvla-cross-attn-lora-diagnostics/
 │   └── utils/determinism.py            # MSAA=0, TF32=off, deterministic seeding helpers
 └── tests/test_cross_attn_lora.py       # 5 fast CPU unit tests
 ```
+
+> **Scope note**: This repository packages the core Cross-Attention LoRA and 10-step differentiable ODE modules, deterministic paired-statistics helpers, verified result JSONs, figure-generation scripts, Hugging Face checkpoints, and CPU unit tests. End-to-end MetaWorld training and closed-loop rollouts additionally require an upstream `lerobot` + `metaworld` + `mujoco` runtime.
 
 ## Related Repository & Acknowledgments
 
