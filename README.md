@@ -17,10 +17,13 @@
 
 ---
 
-This repo covers two connected experiments on `SmolVLA 450M` in MetaWorld:
+## Abstract
 
-1. **Lightweight fine-tuning**: Keep the entire VLM (`SmolVLM2-500M`) and Action-Expert MLPs frozen, add LoRA only to the 32 Cross-Attention projections (`Q, K, V, O`, `2.13M` params = `0.47%`), and backpropagate through all 10 ODE denoising steps on official offline demos. Success on 4 seen tasks climbs from `25.0%` to `47.5%`, while 8 completely unseen tasks stay nearly intact with zero replay data.
-2. **Mid-episode shift failure analysis**: When we shift the object by `±3 cm` mid-approach (`t=15`), the arm still follows its old trajectory and fails most of the time (`6/32 = 18.8%`). We run a sequence of controlled MuJoCo perturbation checks to isolate perception, denoising steps, and state-driven lock-in.
+Pretrained Vision-Language-Action models like `SmolVLA 450M` often underperform on specific manipulation tasks out of the box, while full fine-tuning on small offline datasets is costly and risks forgetting unseen tasks. To test a minimal alternative, we freeze both the VLM (`SmolVLM2-500M`) and Action-Expert MLPs and add LoRA only to the 32 Cross-Attention projections (`Q, K, V, O`, `0.47%` of parameters), training end-to-end through all 10 flow-matching ODE denoising steps on official offline MetaWorld demos. On 4 seen tasks (`H=50`), this raises closed-loop success from `25.0%` to `47.5%` (`+22.5pp`, `p=0.0014`) while leaving 8 completely unseen tasks largely intact with zero replay data (`40.0%` vs. `45.0%` base, `p=0.48`; `43.75%` for `QK-only`).
+
+After seeing strong gains on static scenes, we tested a harder deployment scenario: **what happens if the object shifts after the arm is already approaching it?** Physically shifting the object by `±3 cm` at `t=15` in MuJoCo drops closed-loop success to `18.8% (6/32)`, as the arm still pulls toward the object's original spot. Controlled perturbation checks rule out perception—the frozen VLM still localizes shifted objects within `7.9–14.3 mm`. Instead, visual responsiveness drops `3.7×` mid-approach (with the final denoising step `k=9` alone carrying `55.9%–85.6%` of visual positioning), and offline fine-tuning strengthens the policy's pull back to its own proprioceptive trajectory (`16.5×` vs. `9.5×` base). Even locking `V/O` and training an equal-parameter `LoRA QK-only (r=32)` from scratch learns the same state lock-in (`CKA = 0.970`) and ties `LoRA Full` identically (`6/32 = 18.8%`) on `±3 cm` shifts.
+
+**Takeaway**: Frozen-VLM Cross-Attention LoRA is an effective, low-forgetting recipe for static offline VLA adaptation, but it does not solve dynamic mid-episode tracking—trajectory lock-in comes from static offline BC itself and needs dynamic perturbation data or online correction rather than different LoRA placement.
 
 ---
 
