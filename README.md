@@ -10,7 +10,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 [![PyTorch 2.4+](https://img.shields.io/badge/PyTorch-2.4%2B-EE4C2C.svg)](https://pytorch.org/)
 [![CPU Tests](https://img.shields.io/badge/CPU%20Tests-5%2F5%20Passing-22C55E.svg)](tests/test_cross_attn_lora.py)
-[![HF Checkpoints](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Safetensors%20Weights-FFD21E.svg)](https://huggingface.co/<HF_USERNAME>/smolvla-metaworld-cross-attn-lora)
+[![HF Checkpoints](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Safetensors%20Weights-FFD21E.svg)](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora)
 [![Companion Repo](https://img.shields.io/badge/Companion-%CF%800.5%20Failure%20Monitor-0EA5E9.svg)](https://github.com/desperati0n/pi05-runtime-failure-monitor)
 
 </div>
@@ -74,9 +74,9 @@ All adapters are trained **from scratch** on the identical zero-script official 
 | Model / Adapter (`jadechoghari/smolvla_metaworld`) | Trainable Params | Target Projs | Seen 4 Tasks (`H=50, N=80`) | `Δ` vs Native (`R / H`, McNemar `p`) | Unseen 8 Tasks (`H=50, N=80`, 0 Replay) | `t=15 ±3cm` Shift (`N=32`) | HF Subfolder |
 |---|---:|---|---:|---|---:|---:|---|
 | **Native Frozen `SmolVLA 450M`** | `0` (`0.00%`) | — | `20/80` (`25.0%`) | Baseline | `36/80` (`45.0%`) | — | [`smolvla_metaworld`](https://huggingface.co/jadechoghari/smolvla_metaworld) |
-| **Cross-Attn LoRA (`r=8, α=16`)** | `1,064,960` (`0.24%`) | `Q, K, V, O` | `32/80` (`40.0%`) | `+16.25pp`* (`R=16, H=3, p=0.0044`) | — *(H=10: `-3.75pp`)* | — | [`lora_qkvo_r8`](https://huggingface.co/<HF_USERNAME>/smolvla-metaworld-cross-attn-lora) |
-| **Cross-Attn LoRA (`r=32, α=64`, QK-only)** | `2,129,920` (`0.47%`) | `Q, K` (`ΔV≡0, ΔO≡0`) | `32/80` (`40.0%`) | `+15.0pp` (`R=20, H=8, p=0.0357`) | **`35/80` (`43.75%`)** | `6/32` (`18.8%`) | [`lora_qk_only_r32`](https://huggingface.co/<HF_USERNAME>/smolvla-metaworld-cross-attn-lora) |
-| **Cross-Attn LoRA (`r=16, α=32`, Full)** | `2,129,920` (`0.47%`) | `Q, K, V, O` | **`38/80` (`47.5%`)** | **`+22.5pp` (`R=24, H=6, p=0.0014`)** | `32/80` (`40.0%`, `p=0.48`) | `6/32` (`18.8%`) | [`lora_qkvo_r16`](https://huggingface.co/<HF_USERNAME>/smolvla-metaworld-cross-attn-lora) |
+| **Cross-Attn LoRA (`r=8, α=16`)** | `1,064,960` (`0.24%`) | `Q, K, V, O` | `32/80` (`40.0%`) | `+16.25pp`* (`R=16, H=3, p=0.0044`) | — *(H=10: `-3.75pp`)* | — | [`lora_qkvo_r8`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
+| **Cross-Attn LoRA (`r=32, α=64`, QK-only)** | `2,129,920` (`0.47%`) | `Q, K` (`ΔV≡0, ΔO≡0`) | `32/80` (`40.0%`) | `+15.0pp` (`R=20, H=8, p=0.0357`) | **`35/80` (`43.75%`)** | `6/32` (`18.8%`) | [`lora_qk_only_r32`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
+| **Cross-Attn LoRA (`r=16, α=32`, Full)** | `2,129,920` (`0.47%`) | `Q, K, V, O` | **`38/80` (`47.5%`)** | **`+22.5pp` (`R=24, H=6, p=0.0014`)** | `32/80` (`40.0%`, `p=0.48`) | `6/32` (`18.8%`) | [`lora_qkvo_r16`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
 
 <sub>*`r=8` was trained with `4,000` ODE rollouts (`BS=4`) on its paired native cache (`19/80 = 23.75% → 32/80 = 40.0%`); `r=16 Full` and `r=32 QK-only` are bit-matched at `8,000` ODE rollouts (`BS=8`) on the identical `20/80` native cache.</sub>
 
@@ -137,7 +137,7 @@ Load published `FP32 safetensors` checkpoints directly from Hugging Face:
 from src.adapters import SmolVLACrossAttnLoRA
 
 lora = SmolVLACrossAttnLoRA.from_pretrained(
-    repo_id="<HF_USERNAME>/smolvla-metaworld-cross-attn-lora",
+    repo_id="desperati0n/smolvla-metaworld-cross-attn-lora",
     subfolder="lora_qkvo_r16",   # also: "lora_qkvo_r8", "lora_qk_only_r32"
 )
 print(lora.count_parameters(), lora.spectral_audit())
@@ -147,7 +147,7 @@ Regenerate figures directly from `results/*.json`:
 
 ```bash
 python scripts/generate_figures.py
-python scripts/load_from_hf.py --repo-id <HF_USERNAME>/smolvla-metaworld-cross-attn-lora --subfolder lora_qkvo_r16
+python scripts/load_from_hf.py --repo-id desperati0n/smolvla-metaworld-cross-attn-lora --subfolder lora_qkvo_r16
 ```
 
 ---

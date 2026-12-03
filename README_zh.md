@@ -10,7 +10,7 @@
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 [![PyTorch 2.4+](https://img.shields.io/badge/PyTorch-2.4%2B-EE4C2C.svg)](https://pytorch.org/)
 [![CPU Tests](https://img.shields.io/badge/CPU%20Tests-5%2F5%20Passing-22C55E.svg)](tests/test_cross_attn_lora.py)
-[![HF Checkpoints](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Safetensors%20Weights-FFD21E.svg)](https://huggingface.co/<HF_USERNAME>/smolvla-metaworld-cross-attn-lora)
+[![HF Checkpoints](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Safetensors%20Weights-FFD21E.svg)](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora)
 [![Companion Repo](https://img.shields.io/badge/Companion-%CF%800.5%20Failure%20Monitor-0EA5E9.svg)](https://github.com/desperati0n/pi05-runtime-failure-monitor)
 
 </div>
@@ -74,9 +74,9 @@
 | 模型 / 适配器（`jadechoghari/smolvla_metaworld`） | 可训参数量 | 挂载投影层 | 4 已见任务 (`H=50, N=80`) | 相对原生增益（`R / H`, McNemar `p`） | 8 未见任务 (`H=50, N=80`, 零回放) | `t=15 ±3cm` 移位 (`N=32`) | HF 子目录 |
 |---|---:|---|---:|---|---:|---:|---|
 | **冻结原生 `SmolVLA 450M`** | `0` (`0.00%`) | — | `20/80` (`25.0%`) | 基线 | `36/80` (`45.0%`) | — | [`smolvla_metaworld`](https://huggingface.co/jadechoghari/smolvla_metaworld) |
-| **Cross-Attn LoRA (`r=8, α=16`)** | `1,064,960` (`0.24%`) | `Q, K, V, O` | `32/80` (`40.0%`) | `+16.25pp`*（`R=16, H=3, p=0.0044`） | — *(`H=10: -3.75pp`)* | — | [`lora_qkvo_r8`](https://huggingface.co/<HF_USERNAME>/smolvla-metaworld-cross-attn-lora) |
-| **Cross-Attn LoRA (`r=32, α=64`, QK-only)** | `2,129,920` (`0.47%`) | `Q, K`（`ΔV≡0, ΔO≡0`） | `32/80` (`40.0%`) | `+15.0pp`（`R=20, H=8, p=0.0357`） | **`35/80` (`43.75%`)** | `6/32` (`18.8%`) | [`lora_qk_only_r32`](https://huggingface.co/<HF_USERNAME>/smolvla-metaworld-cross-attn-lora) |
-| **Cross-Attn LoRA (`r=16, α=32`, Full)** | `2,129,920` (`0.47%`) | `Q, K, V, O` | **`38/80` (`47.5%`)** | **`+22.5pp`（`R=24, H=6, p=0.0014`）** | `32/80` (`40.0%`, `p=0.48`) | `6/32` (`18.8%`) | [`lora_qkvo_r16`](https://huggingface.co/<HF_USERNAME>/smolvla-metaworld-cross-attn-lora) |
+| **Cross-Attn LoRA (`r=8, α=16`)** | `1,064,960` (`0.24%`) | `Q, K, V, O` | `32/80` (`40.0%`) | `+16.25pp`*（`R=16, H=3, p=0.0044`） | — *(`H=10: -3.75pp`)* | — | [`lora_qkvo_r8`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
+| **Cross-Attn LoRA (`r=32, α=64`, QK-only)** | `2,129,920` (`0.47%`) | `Q, K`（`ΔV≡0, ΔO≡0`） | `32/80` (`40.0%`) | `+15.0pp`（`R=20, H=8, p=0.0357`） | **`35/80` (`43.75%`)** | `6/32` (`18.8%`) | [`lora_qk_only_r32`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
+| **Cross-Attn LoRA (`r=16, α=32`, Full)** | `2,129,920` (`0.47%`) | `Q, K, V, O` | **`38/80` (`47.5%`)** | **`+22.5pp`（`R=24, H=6, p=0.0014`）** | `32/80` (`40.0%`, `p=0.48`) | `6/32` (`18.8%`) | [`lora_qkvo_r16`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
 
 <sub>*注：`r=8` 使用 `4,000` 次 ODE rollout（`BS=4`）在对应原生缓存上评测（`19/80 = 23.75% → 32/80 = 40.0%`）；`r=16 Full` 与 `r=32 QK-only` 在 `8,000` 次 ODE（`BS=8`）及完全同一份 `20/80` 原生缓存上严格逐比特对照。</sub>
 
@@ -137,7 +137,7 @@ pytest -v
 from src.adapters import SmolVLACrossAttnLoRA
 
 lora = SmolVLACrossAttnLoRA.from_pretrained(
-    repo_id="<HF_USERNAME>/smolvla-metaworld-cross-attn-lora",
+    repo_id="desperati0n/smolvla-metaworld-cross-attn-lora",
     subfolder="lora_qkvo_r16",   # 也提供："lora_qkvo_r8", "lora_qk_only_r32"
 )
 print(lora.count_parameters(), lora.spectral_audit())
@@ -147,7 +147,7 @@ print(lora.count_parameters(), lora.spectral_audit())
 
 ```bash
 python scripts/generate_figures.py
-python scripts/load_from_hf.py --repo-id <HF_USERNAME>/smolvla-metaworld-cross-attn-lora --subfolder lora_qkvo_r16
+python scripts/load_from_hf.py --repo-id desperati0n/smolvla-metaworld-cross-attn-lora --subfolder lora_qkvo_r16
 ```
 
 ---
