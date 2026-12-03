@@ -1,8 +1,8 @@
 <div align="center">
 
-# SmolVLA Cross-Attention LoRA & Physical Causal Diagnostics
+# SmolVLA Cross-Attention LoRA & Perturbation Analysis
 
-**End-to-End 10-Step Differentiable ODE Interface LoRA (`0.47%` Params, Frozen VLM) and Physical Counterfactual Diagnostics for Flow-Matching VLAs**
+**Fine-tuning only the Cross-Attention layers (`0.47%` params) of a frozen-VLM `SmolVLA 450M` on MetaWorld, and testing why offline LoRA still misses when objects shift mid-episode.**
 
 **English** | [**简体中文**](README_zh.md)
 
@@ -17,106 +17,123 @@
 
 ---
 
-## Visual Showcase (Strict Same-Seed Paired Closed-Loop Rollouts)
+This repo covers two connected experiments on `SmolVLA 450M` in MetaWorld:
+
+1. **Lightweight fine-tuning**: Keep the entire VLM (`SmolVLM2-500M`) and Action-Expert MLPs frozen, add LoRA only to the 32 Cross-Attention projections (`Q, K, V, O`, `2.13M` params = `0.47%`), and backpropagate through all 10 ODE denoising steps on official offline demos. Success on 4 seen tasks climbs from `25.0%` to `47.5%`, while 8 completely unseen tasks stay nearly intact with zero replay data.
+2. **Mid-episode shift failure analysis**: When we shift the object by `±3 cm` mid-approach (`t=15`), the arm still follows its old trajectory and fails most of the time (`6/32 = 18.8%`). We run a sequence of controlled MuJoCo perturbation checks to isolate perception, denoising steps, and state-driven lock-in.
+
+---
+
+## Closed-Loop Rollouts (Same-Seed Paired)
 
 <table>
   <tr>
     <td align="center" width="50%">
       <img src="assets/demo_coffee_push_rescue.gif" width="100%" alt="Seen task rescue"/><br/>
-      <b>1. Seen Task Rescue (<code>coffee-push-v3</code>, H=50)</b><br/>
-      <sub><b>Left:</b> Frozen Native SmolVLA misses mug (<code>dxy=42.9 mm</code>, fails at 200 steps).<br/>
-      <b>Right:</b> 0.47% Cross-Attn LoRA (<code>r=16</code>) aligns cleanly (<code>dxy=11.3 mm</code>) and succeeds in <b>53 steps</b>.</sub>
+      <b>1. Seen Task (<code>coffee-push-v3</code>, H=50)</b><br/>
+      <sub><b>Left:</b> Frozen SmolVLA misses the mug (<code>42.9 mm</code> offset, times out at 200 steps).<br/>
+      <b>Right:</b> 0.47% Cross-Attn LoRA (<code>r=16</code>) lines up cleanly (<code>11.3 mm</code>) and finishes in <b>53 steps</b>.</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/demo_unseen_door_open.gif" width="100%" alt="Zero-replay unseen retention"/><br/>
-      <b>2. Zero-Replay Unseen Retention (<code>door-open-v3</code>, H=50)</b><br/>
-      <sub>Never seen during LoRA training (0 replay, 0 task ID).<br/>
-      Both Native and Cross-Attn LoRA cleanly grasp and pull the handle (<b>10/10</b> retained).</sub>
+      <img src="assets/demo_unseen_door_open.gif" width="100%" alt="Unseen task retention"/><br/>
+      <b>2. Unseen Task, Zero Replay (<code>door-open-v3</code>, H=50)</b><br/>
+      <sub>Never shown during LoRA training (no replay data, no task ID).<br/>
+      Both base SmolVLA and Cross-Attn LoRA grasp and pull the handle cleanly (<b>10/10</b>).</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/demo_shift3cm_coffee_recovery.gif" width="100%" alt="Mid-approach +3cm coffee-push shift"/><br/>
-      <b>3. Mid-Approach <code>+3 cm</code> Object Shift — Tracking (<code>coffee-push-v3</code>)</b><br/>
-      <sub>Mug shifted <code>+3 cm</code> physically at <code>t=15</code> (zero-leakage MuJoCo state restore).<br/>
-      Parameter-matched <code>LoRA Full (r=16)</code> vs <code>LoRA QK-only (r=32)</code> under dynamic shift.</sub>
+      <img src="assets/demo_shift3cm_coffee_recovery.gif" width="100%" alt="Mid-approach +3cm shift recovery"/><br/>
+      <b>3. Mid-Approach <code>+3 cm</code> Shift — Recovers (<code>coffee-push-v3</code>)</b><br/>
+      <sub>At <code>t=15</code>, robot joints stay fixed while the mug is shifted <code>+3 cm</code> in MuJoCo.<br/>
+      Comparing parameter-matched <code>LoRA Full (r=16)</code> vs <code>LoRA QK-only (r=32)</code>.</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/demo_shift3cm_pick_place_lockin.gif" width="100%" alt="Mid-approach +3cm pick-place lock-in"/><br/>
-      <b>4. Mid-Approach <code>+3 cm</code> Object Shift — Proprioceptive Lock-In (<code>pick-place-v3</code>)</b><br/>
-      <sub>Puck shifted <code>+3 cm</code> at <code>t=15</code>. Despite intact VLM perception (<code>13.2 mm</code> MAE),<br/>
-      both <code>LoRA Full</code> and standalone <code>LoRA QK</code> stay locked to the nominal trajectory (<code>6/32 = 18.8%</code>).</sub>
+      <img src="assets/demo_shift3cm_pick_place_lockin.gif" width="100%" alt="Mid-approach +3cm shift failure"/><br/>
+      <b>4. Mid-Approach <code>+3 cm</code> Shift — Pulls to Old Spot (<code>pick-place-v3</code>)</b><br/>
+      <sub>Puck shifted <code>+3 cm</code> at <code>t=15</code>. The frozen VLM still sees the new spot (<code>13.2 mm</code> probe error),<br/>
+      yet both LoRA variants pull back toward the nominal trajectory (<code>6/32 = 18.8%</code>).</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## Highlights
+## 1. Closed-Loop Benchmarks (4 Seen + 8 Unseen Tasks)
 
-- **+22.5pp Closed-Loop Gain with `0.47%` Parameters & Frozen VLM**: Keeping the entire VLM (`SmolVLM2-500M`) and Action-Expert MLPs frozen, adapting only the 32-layer **Cross-Attention interface (`Q, K, V, O`, `2.13M` params)** via **10-step differentiable ODE rollouts** (uniform 50-step `SmoothL1`) on 100% zero-script [`lerobot/metaworld_mt50`](https://huggingface.co/datasets/lerobot/metaworld_mt50) lifts `SmolVLA 450M` (`H=50`) from **`25.0% → 47.5%`** (`R=24, H=6, p=0.0014`).
-- **No Catastrophic Forgetting on Unseen Tasks**: Evaluated always-on across **8 completely unseen MetaWorld tasks (`N=80`, zero replay, zero task IDs)**, `LoRA QKVO (r=16)` retains **`40.0%`** (vs `45.0%` native, `p=0.48`) and equal-parameter `LoRA QK-only (r=32)` retains **`43.75%`** (`p=1.00`), preserving `10/10` on both `door-open-v3` and `faucet-open-v3`.
-- **Mechanistic & Physical Causal Dissection**:
-  - **VLM Is Not Blind**: Leave-one-seed-out linear probes on frozen VLM features decode 3D object position to **`7.9–14.3 mm`** (`R² = 0.80–0.94`).
-  - **Mid-Approach Visual Collapse & Final-Step Flow Dominance**: Even on non-contact `t=15` frames (`n=31`), visual servoing gain drops **`3.7×`** (`+0.59 → +0.16`), and the **single final denoising step `k=9 (τ=0.1)`** determines **`55.9%` (Native) to `85.6%` (LoRA Full)** of visual positioning.
-  - **QK vs. VO Trade-Off & Offline PEFT Boundary**: `ΔV` carries **`98.7%`** of layer output delta energy (driving seen capacity), whereas `1.24%` `QK` carries visual servoing gain (`3.0×` `J_obj`). Yet a pre-registered standalone equal-parameter **`LoRA QK-only (r=32, ΔV=ΔO=0)`** still learns a strong proprioceptive attractor (`J_state = -0.433`, `CKA = 0.970`) and ties `LoRA Full` identically on `t=15 ±3 cm` dynamic shifts (**`6/32 == 6/32 = 18.8%`**).
+All adapters are trained from scratch on the official zero-script [`lerobot/metaworld_mt50`](https://huggingface.co/datasets/lerobot/metaworld_mt50) split (`4` tasks × `45` train / `5` val episodes = `1,228` train / `135` val chunks), caching LoRA KV projections outside the 10-step ODE loop and supervising all 50 chunk steps with uniform `SmoothL1`.
 
----
-
-## 1. Main Closed-Loop Benchmarks (`H=50`, Paired Seeds)
-
-All adapters are trained **from scratch** on the identical zero-script official `lerobot/metaworld_mt50` split (`4` tasks × `45` train / `5` val trajectories = `1,228` train / `135` val chunks), with cached LoRA KV projections outside the 10-step ODE loop, gradient checkpointing, `B=1`, `TF32=off`, `MSAA=0`, and verified `obs0_hash` pairing.
+Evaluations run with action-chunk horizon `H=50`, `B=1`, `TF32=off`, `MSAA=0`, and per-episode `obs0_hash` verification so base and adapter see identical initial states.
 
 <p align="center">
-  <img src="assets/fig1_smolvla_lora_benchmark.png" width="98%" alt="SmolVLA Cross-Attention LoRA Seen and Unseen Benchmark"/>
+  <img src="assets/fig1_smolvla_lora_benchmark.png" width="98%" alt="SmolVLA Cross-Attention LoRA closed-loop results"/>
 </p>
 
-| Model / Adapter (`jadechoghari/smolvla_metaworld`) | Trainable Params | Target Projs | Seen 4 Tasks (`H=50, N=80`) | `Δ` vs Native (`R / H`, McNemar `p`) | Unseen 8 Tasks (`H=50, N=80`, 0 Replay) | `t=15 ±3cm` Shift (`N=32`) | HF Subfolder |
+| Model / Adapter (`jadechoghari/smolvla_metaworld`) | Trainable Params | Target Layers | Seen 4 Tasks (`N=80`) | vs. Base (Rescued / Hurt, McNemar `p`) | Unseen 8 Tasks (`N=80`, 0 Replay) | `t=15 ±3cm` Shift (`N=32`) | HF Weights |
 |---|---:|---|---:|---|---:|---:|---|
-| **Native Frozen `SmolVLA 450M`** | `0` (`0.00%`) | — | `20/80` (`25.0%`) | Baseline | `36/80` (`45.0%`) | — | [`smolvla_metaworld`](https://huggingface.co/jadechoghari/smolvla_metaworld) |
-| **Cross-Attn LoRA (`r=8, α=16`)** | `1,064,960` (`0.24%`) | `Q, K, V, O` | `32/80` (`40.0%`) | `+16.25pp`* (`R=16, H=3, p=0.0044`) | — *(H=10: `-3.75pp`)* | — | [`lora_qkvo_r8`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
-| **Cross-Attn LoRA (`r=32, α=64`, QK-only)** | `2,129,920` (`0.47%`) | `Q, K` (`ΔV≡0, ΔO≡0`) | `32/80` (`40.0%`) | `+15.0pp` (`R=20, H=8, p=0.0357`) | **`35/80` (`43.75%`)** | `6/32` (`18.8%`) | [`lora_qk_only_r32`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
-| **Cross-Attn LoRA (`r=16, α=32`, Full)** | `2,129,920` (`0.47%`) | `Q, K, V, O` | **`38/80` (`47.5%`)** | **`+22.5pp` (`R=24, H=6, p=0.0014`)** | `32/80` (`40.0%`, `p=0.48`) | `6/32` (`18.8%`) | [`lora_qkvo_r16`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
+| Frozen Base `SmolVLA 450M` | `0` (`0.00%`) | — | `20/80` (`25.0%`) | Baseline | `36/80` (`45.0%`) | — | [`smolvla_metaworld`](https://huggingface.co/jadechoghari/smolvla_metaworld) |
+| Cross-Attn LoRA (`r=8, α=16`) | `1,064,960` (`0.24%`) | `Q, K, V, O` | `32/80` (`40.0%`) | `+16.25pp`* (`R=16 / H=3, p=0.0044`) | — *(H=10: `-3.75pp`)* | — | [`lora_qkvo_r8`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
+| Cross-Attn LoRA (`r=32, α=64`, QK-only) | `2,129,920` (`0.47%`) | `Q, K` (`ΔV=ΔO=0`) | `32/80` (`40.0%`) | `+15.0pp` (`R=20 / H=8, p=0.0357`) | **`35/80` (`43.75%`)** | `6/32` (`18.8%`) | [`lora_qk_only_r32`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
+| **Cross-Attn LoRA (`r=16, α=32`, Full)** | `2,129,920` (`0.47%`) | `Q, K, V, O` | **`38/80` (`47.5%`)** | **`+22.5pp` (`R=24 / H=6, p=0.0014`)** | `32/80` (`40.0%`, `p=0.48`) | `6/32` (`18.8%`) | [`lora_qkvo_r16`](https://huggingface.co/desperati0n/smolvla-metaworld-cross-attn-lora) |
 
-<sub>*`r=8` was trained with `4,000` ODE rollouts (`BS=4`) on its paired native cache (`19/80 = 23.75% → 32/80 = 40.0%`); `r=16 Full` and `r=32 QK-only` are bit-matched at `8,000` ODE rollouts (`BS=8`) on the identical `20/80` native cache.</sub>
+<sub>*Note: `r=8` used `4,000` ODE rollouts (`BS=4`) against its paired base cache (`19/80 = 23.75% → 32/80 = 40.0%`); `r=16 Full` and `r=32 QK-only` used `8,000` ODE rollouts (`BS=8`) on the exact same `20/80` base cache. On the 8 unseen tasks, both `door-open-v3` and `faucet-open-v3` stayed at `10/10`.</sub>
 
 ---
 
-## 2. Physical Causal Diagnostics: Why Offline PEFT Stalls Under Mid-Episode Shifts
+## 2. Why Does Offline LoRA Still Miss Mid-Episode Object Shifts?
 
-We construct a zero-leakage MuJoCo physical counterfactual harness (`max_eef_diff = 0.0`, `max_obj_err = 0.00 mm`) to separate **perception**, **mid-approach visual servoing**, **flow denoising dynamics**, and **offline BC proprioceptive lock-in**:
+To test reactivity, we freeze the robot arm's joint state at `t=15` (before contact) and move only the object by `±3 cm` or `±6 cm` in MuJoCo (verified `0.0` arm error and `0.00 mm` object placement error). Both `LoRA Full` and `LoRA QK-only` only succeed `6/32 (18.8%)` of the time. We checked three possible causes:
 
-<p align="center">
-  <img src="assets/fig4_physical_counterfactual_strip.png" width="98%" alt="Zero-leakage physical object-shift counterfactual strip"/><br/>
-  <sub><b>1. Frozen VLM Perception Check:</b> Holding robot <code>qpos</code> strictly fixed while physically shifting the object by <code>±3 / ±6 cm</code>, leave-one-seed-out Ridge probes recover object position to <b><code>7.9–14.3 mm</code></b> (<code>coffee-push R²=0.938</code>, <code>bin-picking 0.902</code>, <code>push 0.841</code>, <code>pick-place 0.803</code>).</sub>
-</p>
+### Step 1: Rule out perception — the frozen VLM sees the object fine
 
-<p align="center">
-  <img src="assets/fig5_flow_dynamics_and_servoing.png" width="98%" alt="Mid-approach visual gain collapse and final-step flow denoising dominance"/><br/>
-  <sub><b>2. Mid-Approach Collapse & Flow Step Splicing:</b> (A) On strictly non-contact <code>t=15</code> frames (<code>n=31</code>), unclipped visual gain drops <b><code>3.7×</code></b> (<code>+0.59 → +0.16</code>), with <code>LoRA VO</code> degrading below Native (<code>+0.13</code>); (B–C) Early steps (<code>k=0..4</code>) retain only <code>2.3%–7.9%</code> of visual positioning, while the <b>final step <code>k=9 (τ=0.1)</code> alone accounts for <code>55.9%–85.6%</code></b>.</sub>
-</p>
+Holding the robot fixed and shifting the object across seeds, a simple leave-one-seed-out Ridge probe on frozen VLM features recovers 3D object position to **`7.9–14.3 mm`** (`coffee-push R²=0.938`, `bin-picking 0.902`, `push 0.841`, `pick-place 0.803`).
 
 <p align="center">
-  <img src="assets/fig2_jacobian_and_energy.png" width="98%" alt="LoRA energy split and 4-way physical coordinate Jacobian"/><br/>
-  <sub><b>3. Energy Decomposition & 4-Way Coordinate Jacobian:</b> (A) <code>98.7%</code> of layer output delta energy resides in <code>ΔV</code>; (B) At <code>t=15</code> on <code>pick-place-v3</code>, <code>LoRA Full</code> strengthens the proprioceptive fixed-point attractor from <code>9.5×</code> to <b><code>16.5×</code></b>; (C) Training standalone equal-param <b><code>LoRA QK-only (r=32)</code></b> still converges to the same action subspace (<code>CKA=0.970</code>) and ties <code>LoRA Full</code> at <b><code>6/32 (18.8%)</code></b> on <code>±3 cm</code> closed-loop shifts.</sub>
+  <img src="assets/fig4_physical_counterfactual_strip.png" width="98%" alt="Object-shift frames with frozen robot arm and linear probe accuracy"/>
 </p>
 
-| Model Variant (`pick-place-v3`, `t=15`, `n=10` non-contact) | Visual Gain `J_obj` ↑ | Visual Arm `J_vis_arm` | Proprio Pull `J_state_only` | Total TCP Attractor `J_tcp_phys` | Ratio `\|J_tcp\| / J_obj` ↓ | `t=15 ±3cm` Closed-Loop (`N=32`) |
+### Step 2: Visual response drops mid-approach, and the last ODE step dominates
+
+Measuring how much the predicted action moves when the object shifts:
+- **Mid-approach drop**: On non-contact `t=15` frames (`n=31`), action sensitivity to object position drops **`3.7×`** compared to `t=0` (`+0.59 → +0.16`), and the `LoRA VO` half drops below base SmolVLA (`+0.13`).
+- **Final denoising step matters most**: Splicing shifted vs. unshifted images across the 10 denoising steps shows that the first 5 steps (`k=0..4`) contribute only `2.3%–7.9%` of final positioning, while the single last step `k=9 (τ=0.1)` accounts for **`55.9%` (base) to `85.6%` (LoRA Full)**.
+
+<p align="center">
+  <img src="assets/fig5_flow_dynamics_and_servoing.png" width="98%" alt="Mid-approach visual sensitivity drop and flow denoising step attribution"/>
+</p>
+
+### Step 3: Splitting `QK` vs. `VO` — tracking the object vs. pulling back to arm state
+
+Decomposing the layer output delta of `LoRA Full` shows **`98.7%`** of the energy sits in `ΔV`, `1.24%` in `QK`, and `0.06%` in `ΔO`.
+
+On non-contact `t=15` frames of `pick-place-v3` (`n=10`), we then perturb object position and robot arm state separately to compare two slopes:
+- **`J_obj` (higher = better tracking)**: how much the action shifts when the object moves.
+- **`J_state_only` / `J_tcp_phys` (more negative = stronger pull-back)**: how strongly the policy pulls back toward its nominal trajectory when the arm position is perturbed.
+
+<p align="center">
+  <img src="assets/fig2_jacobian_and_energy.png" width="98%" alt="LoRA delta energy split and physical perturbation slopes"/>
+</p>
+
+| Variant (`pick-place-v3`, `t=15`, `n=10` non-contact) | Object Tracking `J_obj` ↑ | Visual Arm `J_vis_arm` | State Pull-Back `J_state_only` | Total Pull-Back `J_tcp_phys` | Pull-Back / Tracking ↓ | `t=15 ±3cm` Shift (`N=32`) |
 |---|---:|---:|---:|---:|---:|---:|
-| Native Frozen `SmolVLA` | `+0.0432` | `-0.0471` | `-0.3074` | `-0.4105` | `9.5×` | — |
+| Frozen Base `SmolVLA` | `+0.0432` | `-0.0471` | `-0.3074` | `-0.4105` | `9.5×` | — |
 | **LoRA Full (`QKVO, r=16`)** | `+0.0294` | `-0.0274` | `-0.3627` | `-0.4852` | **`16.5×`** | `6/32` (`18.8%`) |
-| LoRA Full (`QK` slice only, zero-shot ablated) | `+0.0683` | `-0.0711` | `-0.2905` | `-0.4146` | `6.1×` | — |
-| **LoRA QK-only (`r=32`, standalone trained)** | **`+0.0796`** | `-0.0439` | **`-0.4328`** | **`-0.5655`** | `7.1×` | **`6/32` (`18.8%`)** |
+| LoRA Full (`QK` slice only at test time) | `+0.0683` | `-0.0711` | `-0.2905` | `-0.4146` | `6.1×` | — |
+| **LoRA QK-only (`r=32`, trained from scratch)** | **`+0.0796`** | `-0.0439` | **`-0.4328`** | **`-0.5655`** | `7.1×` | **`6/32` (`18.8%`)** |
+
+Zero-shot ablating `VO` out of `LoRA Full` raised `J_obj` from `+0.0294` to `+0.0683`, so a natural guess was that training only `QK` (with `ΔV = ΔO = 0`) might fix dynamic shifts. We trained an equal-parameter `LoRA QK-only (r=32)` from scratch to check: `J_obj` did rise to `+0.0796`, but state pull-back grew alongside it (`J_state_only = -0.4328`, action-feature `CKA = 0.970`), and on closed-loop `±3 cm` shifts it tied `LoRA Full` exactly (**`6/32 = 18.8%`**).
+
+**Takeaway**: Offline BC fine-tuning on static demos tends to lock predicted actions tightly to proprioceptive state regardless of whether LoRA adapts `QKVO` or `QK` alone. Handling mid-episode object shifts likely needs dynamic perturbation data or online correction rather than just changing LoRA placement.
 
 ---
 
 <details>
-<summary><b>Engineering & Verification Pitfalls Caught (Click to Expand)</b></summary>
+<summary><b>Debugging Notes & Pitfalls Fixed Along the Way (Click to Expand)</b></summary>
 
-1. **Action Clipping vs. Unclipped `q01/q99` Statistics**: Clipping raw MetaWorld actions to `[-1, 1]` before applying unclipped `q01/q99` normalization compressed `bin-picking` velocity by `~3×`; fixing this reduced initial validation MSE by **`-59.1%`** (`0.3047 → 0.1247`).
-2. **LoRA Rank-1 Collapse Without `alpha/r` & Near-Zero CFM $1/t$ Amplification**: Omitting `alpha/r` scaling under BF16 $t \to 0$ CFM training caused rank-1 collapse (`eff_rank = 1.10`) and catastrophic healthy regression; resolved via `alpha/r = 2.0`, SVD spectral auditing (`eff_rank = 6.3–9.3`), and 10-step differentiable ODE supervision.
-3. **Zero-Init & Cached-KV Gradient Parity Gates**: Every adapter enforces `max|dx| == 0.0` at step 0 and verifies cached-KV forward/backward equivalence (`k_grad_cos = 1.0`) outside the 10-step ODE loop.
-4. **Deterministic Headless Evaluation**: Locks `MSAA=0`, `TF32=off`, `B=1`, and per-episode `obs0_hash` assertions to eliminate rendering drift and unseeded `np.random` pseudo-pairing.
+1. **Action clipping vs. unclipped `q01/q99` stats**: Clipping raw MetaWorld actions to `[-1, 1]` before applying unclipped `q01/q99` normalization cut `bin-picking` velocity by `~3×`; aligning them dropped initial validation MSE by **`59.1%`** (`0.3047 → 0.1247`).
+2. **Rank-1 collapse without `alpha/r` under BF16 CFM**: Omitting `alpha/r` scaling with near-zero $1/t$ flow amplification collapsed LoRA effective rank to `1.10` and broke healthy tasks; using standard `alpha/r = 2.0`, SVD rank checks (`eff_rank = 6.3–9.3`), and 10-step ODE loss fixed it.
+3. **Zero-init and cached-KV gradient checks**: Unit tests verify `max|dx| == 0.0` at init and exact gradient parity (`k_grad_cos = 1.0`) when caching KV projections outside the 10-step ODE loop.
+4. **Headless evaluation determinism**: Locking `MSAA=0`, `TF32=off`, `B=1`, and checking per-episode `obs0_hash` eliminated rendering drift and accidental seed mismatches.
 
 </details>
 
@@ -131,7 +148,7 @@ pip install -r requirements.txt
 pytest -v
 ```
 
-Load published `FP32 safetensors` checkpoints directly from Hugging Face:
+Load the `FP32 safetensors` weights directly from Hugging Face:
 
 ```python
 from src.adapters import SmolVLACrossAttnLoRA
@@ -143,7 +160,7 @@ lora = SmolVLACrossAttnLoRA.from_pretrained(
 print(lora.count_parameters(), lora.spectral_audit())
 ```
 
-Regenerate figures directly from `results/*.json`:
+Regenerate figures from `results/*.json` or verify HF checkpoints:
 
 ```bash
 python scripts/generate_figures.py
@@ -152,16 +169,16 @@ python scripts/load_from_hf.py --repo-id desperati0n/smolvla-metaworld-cross-att
 
 ---
 
-## Repository Structure
+## Repository Layout
 
 ```text
 smolvla-cross-attn-lora-diagnostics/
-├── README.md / README_zh.md            # Bilingual documentation (EN / 简体中文)
-├── assets/                             # 4 paired demo GIFs & 4 causal diagnostic figures
+├── README.md / README_zh.md            # English / Chinese documentation
+├── assets/                             # 4 paired rollout GIFs & 4 result figures
 ├── results/                            # Verified JSON summaries backing all tables & plots
 ├── scripts/
-│   ├── generate_figures.py             # Reproducibly regenerate Figs. 1, 2, 5 from results/*.json
-│   └── load_from_hf.py                 # CLI loader & SVD spectral auditor for HF checkpoints
+│   ├── generate_figures.py             # Regenerate Figs. 1, 2, 5 from results/*.json
+│   └── load_from_hf.py                 # Download & run SVD rank check on HF checkpoints
 ├── src/
 │   ├── adapters/cross_attn_lora.py     # SmolVLACrossAttnLoRA (QKVO & QK-only, safetensors)
 │   ├── training/ode10_lora.py          # 10-step differentiable ODE rollout (cached KV + checkpointing)
@@ -172,5 +189,5 @@ smolvla-cross-attn-lora-diagnostics/
 
 ## Related Repository & Acknowledgments
 
-- Companion repository: [**`pi05-runtime-failure-monitor`**](https://github.com/desperati0n/pi05-runtime-failure-monitor) — Frozen-VLM online failure detection (`0.27M`, `AUROC 0.950`), 32-sample ODE denoising forensics, and pixel-exact MuJoCo rollback causal evaluation on `π0.5 (2.3B)`.
-- Built upon [LeRobot](https://github.com/huggingface/lerobot), [`jadechoghari/smolvla_metaworld`](https://huggingface.co/jadechoghari/smolvla_metaworld), and [MetaWorld](https://github.com/Farama-Foundation/Metaworld). Licensed under the [MIT License](LICENSE).
+- Companion repo: [**`pi05-runtime-failure-monitor`**](https://github.com/desperati0n/pi05-runtime-failure-monitor) — A `0.27M` runtime failure detector on frozen `π0.5 (2.3B)` VLM features (`AUROC 0.950`) with exact MuJoCo state-rollback recovery tests.
+- Built on [LeRobot](https://github.com/huggingface/lerobot), [`jadechoghari/smolvla_metaworld`](https://huggingface.co/jadechoghari/smolvla_metaworld), and [MetaWorld](https://github.com/Farama-Foundation/Metaworld). Licensed under the [MIT License](LICENSE).
